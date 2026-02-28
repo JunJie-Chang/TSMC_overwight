@@ -48,6 +48,45 @@ OTC_FALLBACK_TICKER = "006201.TWO"
 MA_WINDOW = 20
 HIGH_DRAIN_PERCENTILE = 90  # Top 10% of TSMC Volume Dominance = High-Drain Days
 CHART_YEARS = 2  # Last N years for dual-axis time series
+MIN_VALID_ROWS = 100  # 至少需要約 100 個交易日才視為下載成功
+MAX_NAN_RATIO = 0.5   # 任一模組欄位缺失比例不得超過 50%
+
+
+def validate_downloaded_data(adj_close, tsmc_col, twii_col, otc_col, min_rows=None, max_nan_ratio=None):
+    """
+    防呆：確認 yfinance 下載的資料可用。
+    檢查筆數、日期範圍、必要欄位與缺失比例，不合格則 SystemExit。
+    """
+    min_rows = min_rows or MIN_VALID_ROWS
+    max_nan_ratio = max_nan_ratio or MAX_NAN_RATIO
+    cols = [tsmc_col, twii_col, otc_col]
+
+    if adj_close.empty:
+        raise SystemExit("[防呆] 下載結果為空，請檢查標的與日期區間。")
+    for c in cols:
+        if c not in adj_close.columns:
+            raise SystemExit(f"[防呆] 缺少必要欄位: {c}。目前欄位: {list(adj_close.columns)}")
+
+    n = len(adj_close)
+    if n < min_rows:
+        raise SystemExit(
+            f"[防呆] 有效筆數不足: 僅 {n} 筆（至少需 {min_rows} 筆）。"
+            "請確認日期區間或標的是否有資料。"
+        )
+
+    for c in cols:
+        nan_ratio = adj_close[c].isna().mean()
+        if nan_ratio > max_nan_ratio:
+            raise SystemExit(
+                f"[防呆] 欄位 {c} 缺失過多: {nan_ratio*100:.1f}% 為 NaN（上限 {max_nan_ratio*100:.0f}%）。"
+            )
+
+    start = adj_close.index.min().strftime("%Y-%m-%d")
+    end = adj_close.index.max().strftime("%Y-%m-%d")
+    print("\n[資料驗證] 下載成功，可進行後續分析：")
+    print(f"  日期區間: {start} ~ {end}")
+    print(f"  有效交易日數: {n}")
+    print(f"  使用欄位: TSMC={tsmc_col}, TWII={twii_col}, OTC={otc_col}\n")
 
 
 def fetch_and_align_data():
@@ -122,6 +161,7 @@ def fetch_and_align_data():
 
 def main():
     adj_close, volume_df, tsmc_col, twii_col, otc_col = fetch_and_align_data()
+    validate_downloaded_data(adj_close, tsmc_col, twii_col, otc_col)
 
     # ---------- 2. Proxy Value & Liquidity Indicators ----------
     # Proxy_Value = Adj Close * Volume (turnover/capital flow proxy)
